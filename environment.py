@@ -77,7 +77,10 @@ class PinterestEnvironment:
                 pin = self.pins[action.pin_id]
                 agent = self.agents[action.agent_id]
                 
-                if action.pin_id not in agent.liked_pins:
+                # Prevent liking own pins
+                if pin.creator_id == action.agent_id:
+                    result = {"success": False, "message": "Cannot like your own pin"}
+                elif action.pin_id not in agent.liked_pins:
                     pin.likes += 1
                     agent.liked_pins.append(action.pin_id)
                     result = {
@@ -94,29 +97,33 @@ class PinterestEnvironment:
                 pin = self.pins[action.pin_id]
                 agent = self.agents[action.agent_id]
                 
-                comment_text = action.comment
-                if not comment_text:
-                    # Generate comment if not provided
-                    comment_text = agent.generate_comment({
-                        "title": pin.title,
-                        "description": pin.description
-                    })
-                
-                comment = {
-                    "agent_id": action.agent_id,
-                    "comment": comment_text,
-                    "timestamp": datetime.now().isoformat()
-                }
-                pin.comments.append(comment)
-                
-                if action.pin_id not in agent.comments:
-                    agent.comments[action.pin_id] = []
-                agent.comments[action.pin_id].append(comment_text)
-                
-                result = {
-                    "success": True,
-                    "message": f"Agent {action.agent_id} commented on pin '{pin.title}': '{comment_text}'"
-                }
+                # Prevent commenting on own pins
+                if pin.creator_id == action.agent_id:
+                    result = {"success": False, "message": "Cannot comment on your own pin"}
+                else:
+                    comment_text = action.comment
+                    if not comment_text:
+                        # Generate comment if not provided
+                        comment_text = agent.generate_comment({
+                            "title": pin.title,
+                            "description": pin.description
+                        })
+                    
+                    comment = {
+                        "agent_id": action.agent_id,
+                        "comment": comment_text,
+                        "timestamp": datetime.now().isoformat()
+                    }
+                    pin.comments.append(comment)
+                    
+                    if action.pin_id not in agent.comments:
+                        agent.comments[action.pin_id] = []
+                    agent.comments[action.pin_id].append(comment_text)
+                    
+                    result = {
+                        "success": True,
+                        "message": f"Agent {action.agent_id} commented on pin '{pin.title}': '{comment_text}'"
+                    }
             else:
                 result = {"success": False, "message": "Invalid pin_id"}
         
@@ -156,7 +163,12 @@ class PinterestEnvironment:
         other_agents = [agent for agent in self.agents.values()]
         
         # Each agent decides on an action
-        for agent in self.agents.values():
+        import time
+        for i, agent in enumerate(self.agents.values()):
+            # Add delay between agent calls to avoid rate limits (10 req/min = 6s between calls)
+            if i > 0:
+                time.sleep(6)  # Wait 6 seconds between agent calls
+            
             decision = agent.decide_action(available_pins, other_agents)
             
             # Convert decision to Action object
@@ -166,10 +178,32 @@ class PinterestEnvironment:
             except KeyError:
                 action_type = ActionType.DO_NOTHING
             
+            # Validate pin_id if provided - must match an actual pin AND not be own pin
+            pin_id = decision.get("pin_id")
+            if pin_id and action_type in [ActionType.LIKE_PIN, ActionType.COMMENT]:
+                # Check if pin_id exists in available pins
+                valid_pin_ids = [p['pin_id'] for p in available_pins]
+                if pin_id not in valid_pin_ids:
+                    # Try to find a similar pin_id (in case of partial match)
+                    matching_pins = [p for p in available_pins if pin_id in p['pin_id'] or p['pin_id'].startswith(pin_id[:8])]
+                    if matching_pins:
+                        pin_id = matching_pins[0]['pin_id']
+                    else:
+                        # Invalid pin_id, default to DO_NOTHING
+                        action_type = ActionType.DO_NOTHING
+                        pin_id = None
+                else:
+                    # Check if trying to interact with own pin
+                    pin_info = next((p for p in available_pins if p['pin_id'] == pin_id), None)
+                    if pin_info and pin_info['creator_id'] == agent.agent_id:
+                        # Can't interact with own pin
+                        action_type = ActionType.DO_NOTHING
+                        pin_id = None
+            
             action = Action(
                 action_type=action_type,
                 agent_id=agent.agent_id,
-                pin_id=decision.get("pin_id"),
+                pin_id=pin_id,
                 target_agent_id=decision.get("agent_id"),  # For FOLLOW action
                 title=decision.get("title"),
                 description=decision.get("description"),

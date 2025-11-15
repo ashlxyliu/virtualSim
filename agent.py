@@ -3,9 +3,10 @@ Pinterest Agent - Represents a Pinterest user with interests and personality.
 """
 from typing import List, Dict, Optional
 from dataclasses import dataclass
-import openai
+import google.generativeai as genai
 import os
 from dotenv import load_dotenv
+import json
 
 load_dotenv()
 
@@ -31,11 +32,33 @@ class PinterestAgent:
         self.created_pins: List[str] = []  # IDs of pins this agent created
         self.comments: Dict[str, List[str]] = {}  # pin_id -> list of comments
         
-        # Initialize OpenAI client
-        api_key = os.getenv("OPENAI_API_KEY")
+        # Initialize Gemini AI
+        api_key = os.getenv("GEMINI_API_KEY")
         if not api_key:
-            raise ValueError("OPENAI_API_KEY not found in environment variables")
-        self.client = openai.OpenAI(api_key=api_key)
+            raise ValueError("GEMINI_API_KEY not found in environment variables. Please set it in your .env file or export it.")
+        genai.configure(api_key=api_key)
+        
+        # Find an available model
+        try:
+            models = list(genai.list_models())
+            available_models = [m.name.replace('models/', '') for m in models 
+                              if 'generateContent' in m.supported_generation_methods]
+            preferred_models = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash', 
+                              'gemini-1.5-pro', 'gemini-pro', 'gemini-flash-latest']
+            model_name = None
+            for pref in preferred_models:
+                if pref in available_models:
+                    model_name = pref
+                    break
+            if not model_name and available_models:
+                model_name = available_models[0]
+            if not model_name:
+                model_name = 'gemini-pro'
+        except Exception:
+            model_name = 'gemini-pro'
+        
+        self.model = genai.GenerativeModel(model_name)
+        self.model_name = model_name
     
     def decide_action(self, available_pins: List[Dict], other_agents: List['PinterestAgent']) -> Dict:
         """
@@ -59,31 +82,84 @@ class PinterestAgent:
         You are browsing Pinterest and can see the following pins:
         """
         
-        for i, pin in enumerate(available_pins[:5]):  # Limit to top 5 for context
-            context += f"\n{i+1}. Pin by Agent {pin['creator_id']}: '{pin['title']}' - {pin['description']} (Likes: {pin['likes']})"
+        # Filter out own pins
+        other_pins = [p for p in available_pins if p['creator_id'] != self.agent_id]
+        own_pins = [p for p in available_pins if p['creator_id'] == self.agent_id]
+        
+        # Show other people's pins first
+        for i, pin in enumerate(other_pins[:5]):
+            context += f"\n{i+1}. Pin ID: {pin['pin_id']} by Agent {pin['creator_id']}: '{pin['title']}' - {pin['description']} (Likes: {pin['likes']})"
+        
+        if own_pins:
+            context += f"\n\n(You also have {len(own_pins)} pin(s) you created, but you should interact with other people's content)"
         
         context += "\n\nWhat would you like to do? You can:"
         context += "\n1. CREATE_PIN - Create a new pin about something you're interested in"
-        context += "\n2. LIKE_PIN - Like a pin that interests you (specify pin_id)"
-        context += "\n3. COMMENT - Comment on a pin (specify pin_id and comment)"
+        context += "\n2. LIKE_PIN - Like a pin that interests you (MUST use the exact pin_id from the list above, and NOT your own pins)"
+        context += "\n3. COMMENT - Comment on a pin (MUST use the exact pin_id from the list above, and NOT your own pins)"
         context += "\n4. FOLLOW - Follow another user (specify agent_id)"
         context += "\n5. DO_NOTHING - Just browse without taking action"
         
-        context += "\n\nRespond in JSON format: {\"action\": \"ACTION_TYPE\", \"pin_id\": \"...\" (if applicable), \"agent_id\": ... (if applicable), \"title\": \"...\" (if creating pin), \"description\": \"...\" (if creating pin), \"comment\": \"...\" (if commenting)}"
+        context += "\n\nIMPORTANT RULES:"
+        context += "\n- Do NOT like or comment on your own pins (pins you created)"
+        context += "\n- If you choose LIKE_PIN or COMMENT, you MUST use one of the exact pin_id values from OTHER people's pins listed above"
+        context += "\n- Try to interact with content that aligns with your interests OR explore new interests"
+        context += "\n\nRespond in JSON format: {\"action\": \"ACTION_TYPE\", \"pin_id\": \"...\" (if applicable, must be from list above), \"agent_id\": ... (if applicable), \"title\": \"...\" (if creating pin), \"description\": \"...\" (if creating pin), \"comment\": \"...\" (if commenting)}"
         
         try:
-            response = self.client.chat.completions.create(
-                model="gpt-4o-mini",
-                messages=[
-                    {"role": "system", "content": "You are a Pinterest user making decisions about what content to interact with. Always respond with valid JSON."},
-                    {"role": "user", "content": context}
-                ],
-                temperature=0.7,
-                response_format={"type": "json_object"}
-            )
+            import time
+            max_retries = 3
+            retry_delay = 2
             
-            import json
-            decision = json.loads(response.choices[0].message.content)
+            for attempt in range(max_retries):
+                try:
+                    try:
+                        response = self.model.generate_content(
+                            f"You are a Pinterest user making decisions about what content to interact with. Always respond with valid JSON.\n\n{context}",
+                            generation_config=genai.types.GenerationConfig(
+                                temperature=0.7,
+                                response_mime_type="application/json"
+                            )
+                        )
+                    except Exception:
+                        # Fallback
+                        response = self.model.generate_content(
+                            f"You are a Pinterest user making decisions about what content to interact with. Always respond with valid JSON.\n\n{context}\n\nIMPORTANT: Respond ONLY with valid JSON, no other text.",
+                            generation_config=genai.types.GenerationConfig(temperature=0.7)
+                        )
+                    break  # Success, exit retry loop
+                except Exception as e:
+                    error_str = str(e)
+                    if "429" in error_str or "quota" in error_str.lower() or "rate" in error_str.lower():
+                        if attempt < max_retries - 1:
+                            import re
+                            delay_match = re.search(r'retry_delay.*?seconds.*?(\d+)', error_str)
+                            if delay_match:
+                                retry_delay = int(delay_match.group(1)) + 1
+                            else:
+                                retry_delay = min(60, retry_delay * 2)
+                            
+                            print(f"  ⏳ Rate limit hit, waiting {retry_delay}s before retry {attempt + 1}/{max_retries}...")
+                            time.sleep(retry_delay)
+                            continue
+                        else:
+                            raise
+                    else:
+                        raise
+            
+            # Extract JSON from response
+            response_text = response.text.strip()
+            # Try to parse directly
+            try:
+                decision = json.loads(response_text)
+            except json.JSONDecodeError:
+                import re
+                json_match = re.search(r'\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}', response_text)
+                if json_match:
+                    decision = json.loads(json_match.group())
+                else:
+                    raise ValueError(f"Could not parse JSON from response: {response_text[:100]}")
+            
             return decision
             
         except Exception as e:
@@ -105,18 +181,55 @@ class PinterestAgent:
         """
         
         try:
-            response = self.client.chat.completions.create(
-                model="gpt-4o-mini",
-                messages=[
-                    {"role": "system", "content": "You create Pinterest pins. Always respond with valid JSON."},
-                    {"role": "user", "content": prompt}
-                ],
-                temperature=0.8,
-                response_format={"type": "json_object"}
-            )
+            import time
+            max_retries = 3
+            retry_delay = 2
             
-            import json
-            pin_content = json.loads(response.choices[0].message.content)
+            for attempt in range(max_retries):
+                try:
+                    try:
+                        response = self.model.generate_content(
+                            f"You create Pinterest pins. Always respond with valid JSON.\n\n{prompt}",
+                            generation_config=genai.types.GenerationConfig(
+                                temperature=0.8,
+                                response_mime_type="application/json"
+                            )
+                        )
+                    except Exception:
+                        # Fallback
+                        response = self.model.generate_content(
+                            f"You create Pinterest pins. Always respond with valid JSON.\n\n{prompt}\n\nIMPORTANT: Respond ONLY with valid JSON, no other text.",
+                            generation_config=genai.types.GenerationConfig(temperature=0.8)
+                        )
+                    break  # Success
+                except Exception as e:
+                    error_str = str(e)
+                    if "429" in error_str or "quota" in error_str.lower() or "rate" in error_str.lower():
+                        if attempt < max_retries - 1:
+                            import re
+                            delay_match = re.search(r'retry_delay.*?seconds.*?(\d+)', error_str)
+                            if delay_match:
+                                retry_delay = int(delay_match.group(1)) + 1
+                            else:
+                                retry_delay = min(60, retry_delay * 2)
+                            time.sleep(retry_delay)
+                            continue
+                        else:
+                            raise
+                    else:
+                        raise
+            
+            # Extract JSON from response
+            response_text = response.text.strip()
+            try:
+                pin_content = json.loads(response_text)
+            except json.JSONDecodeError:
+                import re
+                json_match = re.search(r'\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}', response_text)
+                if json_match:
+                    pin_content = json.loads(json_match.group())
+                else:
+                    raise ValueError(f"Could not parse JSON from response: {response_text[:100]}")
             return {
                 "title": pin_content.get("title", title),
                 "description": pin_content.get("description", description)
@@ -140,16 +253,37 @@ class PinterestAgent:
         """
         
         try:
-            response = self.client.chat.completions.create(
-                model="gpt-4o-mini",
-                messages=[
-                    {"role": "system", "content": "You write Pinterest comments. Be brief and authentic."},
-                    {"role": "user", "content": prompt}
-                ],
-                temperature=0.7
-            )
+            import time
+            max_retries = 3
+            retry_delay = 2
             
-            return response.choices[0].message.content.strip()
+            for attempt in range(max_retries):
+                try:
+                    response = self.model.generate_content(
+                        f"You write Pinterest comments. Be brief and authentic.\n\n{prompt}",
+                        generation_config=genai.types.GenerationConfig(
+                            temperature=0.7
+                        )
+                    )
+                    break  # Success
+                except Exception as e:
+                    error_str = str(e)
+                    if "429" in error_str or "quota" in error_str.lower() or "rate" in error_str.lower():
+                        if attempt < max_retries - 1:
+                            import re
+                            delay_match = re.search(r'retry_delay.*?seconds.*?(\d+)', error_str)
+                            if delay_match:
+                                retry_delay = int(delay_match.group(1)) + 1
+                            else:
+                                retry_delay = min(60, retry_delay * 2)
+                            time.sleep(retry_delay)
+                            continue
+                        else:
+                            raise
+                    else:
+                        raise
+            
+            return response.text.strip()
         except Exception as e:
             print(f"Error generating comment: {e}")
             return "Nice pin!"
