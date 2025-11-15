@@ -1,16 +1,15 @@
 """
-Main script to run a simple 2-agent Pinterest simulation.
+Main script to run Pinterest simulation with multiple agents.
 """
-import asyncio
 from agent import PinterestAgent, AgentProfile
 from environment import PinterestEnvironment
 from actions import Action, ActionType
 
 
 def create_sample_agents() -> list[PinterestAgent]:
-    """Create two sample Pinterest agents with different interests."""
+    """Create 3-4 sample Pinterest agents with overlapping interests."""
     
-    # Agent 1: Food enthusiast
+    # Agent 1: Food & Cooking enthusiast
     profile1 = AgentProfile(
         name="Alex",
         interests=["cooking", "baking", "healthy recipes", "food photography"],
@@ -19,7 +18,7 @@ def create_sample_agents() -> list[PinterestAgent]:
     )
     agent1 = PinterestAgent(agent_id=0, profile=profile1)
     
-    # Agent 2: Travel enthusiast
+    # Agent 2: Travel & Photography enthusiast
     profile2 = AgentProfile(
         name="Sam",
         interests=["travel", "photography", "adventure", "destinations"],
@@ -28,7 +27,25 @@ def create_sample_agents() -> list[PinterestAgent]:
     )
     agent2 = PinterestAgent(agent_id=1, profile=profile2)
     
-    return [agent1, agent2]
+    # Agent 3: Fashion & Aesthetic enthusiast
+    profile3 = AgentProfile(
+        name="Jordan",
+        interests=["fashion", "aesthetic", "style", "beauty"],
+        personality="Trendy and style-conscious. Loves sharing outfit ideas and fashion tips.",
+        bio="Fashion blogger and style enthusiast"
+    )
+    agent3 = PinterestAgent(agent_id=2, profile=profile3)
+    
+    # Agent 4: Cooking & Crafts enthusiast
+    profile4 = AgentProfile(
+        name="Casey",
+        interests=["cooking", "crafts", "diy", "home decor"],
+        personality="Creative DIY enthusiast who loves cooking and home projects.",
+        bio="Home cook and craft enthusiast"
+    )
+    agent4 = PinterestAgent(agent_id=3, profile=profile4)
+    
+    return [agent1, agent2, agent3, agent4]
 
 
 def print_interaction_log(results: list, env: PinterestEnvironment):
@@ -89,14 +106,28 @@ def print_summary(env: PinterestEnvironment):
 
 def main():
     """Run the Pinterest simulation."""
+    import os
+    
     print("🏝️  Pinterest Virtual Simulation")
     print("="*80)
-    print("Creating 2 agents...")
     
-    # Create agents
-    agents = create_sample_agents()
-    print(f"✓ Created Agent 0: {agents[0].profile.name} - {', '.join(agents[0].profile.interests)}")
-    print(f"✓ Created Agent 1: {agents[1].profile.name} - {', '.join(agents[1].profile.interests)}")
+    # Check if CSV file exists
+    csv_path = "./data/pinterest_users.csv"
+    if os.path.exists(csv_path):
+        print(f"📂 Found CSV file: {csv_path}")
+        print("Creating agents from CSV data...")
+        from csv_loader import create_agents_from_csv
+        agents = create_agents_from_csv(csv_path, num_agents=4)
+        
+        if not agents:
+            print("⚠️  Could not load agents from CSV, using sample agents instead")
+            agents = create_sample_agents()
+    else:
+        print("📝 No CSV file found, creating sample agents...")
+        print(f"   (To use CSV data, place your file at: {csv_path})")
+        agents = create_sample_agents()
+    
+    print(f"\n✓ Created {len(agents)} agents")
     
     # Create environment
     env = PinterestEnvironment(agents)
@@ -105,14 +136,15 @@ def main():
     # Run simulation for a few steps
     num_steps = 5
     print(f"\n🚀 Running simulation for {num_steps} steps...\n")
+    print("💡 Note: Adding delays between API calls to respect free tier limits (10 req/min)\n")
     
+    import time
     for step in range(num_steps):
         results = env.step()
         print_interaction_log(results, env)
         
-        # Small delay to make output readable
-        import time
-        time.sleep(0.5)
+        if step < num_steps - 1:
+            time.sleep(2)
     
     # Print final summary
     print_summary(env)
