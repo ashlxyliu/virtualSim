@@ -1,49 +1,50 @@
 """
 Main script to run Pinterest simulation with multiple agents.
 """
-from agent import PinterestAgent, AgentProfile
+from agent import PinterestAgent
 from environment import PinterestEnvironment
 from actions import Action, ActionType
+from user_info import UserInfo
 
 
 def create_sample_agents() -> list[PinterestAgent]:
     """Create 3-4 sample Pinterest agents with overlapping interests."""
     
     # Agent 1: Food & Cooking enthusiast
-    profile1 = AgentProfile(
+    user_info1 = UserInfo.from_agent_profile(
         name="Alex",
+        description="Home cook passionate about creating delicious meals",
         interests=["cooking", "baking", "healthy recipes", "food photography"],
-        personality="Creative and passionate about trying new recipes. Loves sharing cooking tips.",
-        bio="Home cook passionate about creating delicious meals"
+        personality="Creative and passionate about trying new recipes. Loves sharing cooking tips."
     )
-    agent1 = PinterestAgent(agent_id=0, profile=profile1)
+    agent1 = PinterestAgent(agent_id=0, user_info=user_info1)
     
     # Agent 2: Travel & Photography enthusiast
-    profile2 = AgentProfile(
+    user_info2 = UserInfo.from_agent_profile(
         name="Sam",
+        description="Travel blogger and adventure seeker",
         interests=["travel", "photography", "adventure", "destinations"],
-        personality="Adventurous and loves exploring new places. Enjoys sharing travel experiences.",
-        bio="Travel blogger and adventure seeker"
+        personality="Adventurous and loves exploring new places. Enjoys sharing travel experiences."
     )
-    agent2 = PinterestAgent(agent_id=1, profile=profile2)
+    agent2 = PinterestAgent(agent_id=1, user_info=user_info2)
     
     # Agent 3: Fashion & Aesthetic enthusiast
-    profile3 = AgentProfile(
+    user_info3 = UserInfo.from_agent_profile(
         name="Jordan",
+        description="Fashion blogger and style enthusiast",
         interests=["fashion", "aesthetic", "style", "beauty"],
-        personality="Trendy and style-conscious. Loves sharing outfit ideas and fashion tips.",
-        bio="Fashion blogger and style enthusiast"
+        personality="Trendy and style-conscious. Loves sharing outfit ideas and fashion tips."
     )
-    agent3 = PinterestAgent(agent_id=2, profile=profile3)
+    agent3 = PinterestAgent(agent_id=2, user_info=user_info3)
     
     # Agent 4: Cooking & Crafts enthusiast
-    profile4 = AgentProfile(
+    user_info4 = UserInfo.from_agent_profile(
         name="Casey",
+        description="Home cook and craft enthusiast",
         interests=["cooking", "crafts", "diy", "home decor"],
-        personality="Creative DIY enthusiast who loves cooking and home projects.",
-        bio="Home cook and craft enthusiast"
+        personality="Creative DIY enthusiast who loves cooking and home projects."
     )
-    agent4 = PinterestAgent(agent_id=3, profile=profile4)
+    agent4 = PinterestAgent(agent_id=3, user_info=user_info4)
     
     return [agent1, agent2, agent3, agent4]
 

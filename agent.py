@@ -2,30 +2,31 @@
 Pinterest Agent - Represents a Pinterest user with interests and personality.
 """
 from typing import List, Dict, Optional
-from dataclasses import dataclass
 import google.generativeai as genai
 import os
 from dotenv import load_dotenv
 import json
 
+from user_info import UserInfo
+
 load_dotenv()
 
 
-@dataclass
-class AgentProfile:
-    """Profile for a Pinterest agent."""
-    name: str
-    interests: List[str]
-    personality: str  # Brief description of personality traits
-    bio: str  # Short bio
-
-
 class PinterestAgent:
-    """An agent that simulates a Pinterest user."""
+    """
+    An agent that simulates a Pinterest user.
+    """
     
-    def __init__(self, agent_id: int, profile: AgentProfile):
+    def __init__(self, agent_id: int, user_info: UserInfo):
+        """
+        Initialize PinterestAgent.
+        
+        Args:
+            agent_id: Unique agent identifier
+            user_info: UserInfo object with agent's identity and personality
+        """
         self.agent_id = agent_id
-        self.profile = profile
+        self.user_info = user_info
         self.following: List[int] = []  # IDs of agents this agent follows
         self.followers: List[int] = []  # IDs of agents following this agent
         self.liked_pins: List[str] = []  # IDs of pins this agent liked
@@ -72,15 +73,11 @@ class PinterestAgent:
         Returns:
             Dict with action type and parameters
         """
-        # Build context about the agent
-        context = f"""
-        You are {self.profile.name}, a Pinterest user with the following profile:
-        - Interests: {', '.join(self.profile.interests)}
-        - Personality: {self.profile.personality}
-        - Bio: {self.profile.bio}
+        # Build context using UserInfo system message
+        system_message = self.user_info.to_system_message()
         
-        You are browsing Pinterest and can see the following pins:
-        """
+        # Build context about available pins
+        context = f"{system_message}\n\nYou are browsing Pinterest and can see the following pins:"
         
         # Filter out own pins
         other_pins = [p for p in available_pins if p['creator_id'] != self.agent_id]
@@ -168,9 +165,13 @@ class PinterestAgent:
     
     def create_pin(self, title: str, description: str) -> Dict:
         """Generate pin content based on agent's interests."""
+        other_info = self.user_info.profile.get("other_info", {})
+        interests = other_info.get("interests", [])
+        personality = other_info.get("user_profile", "")
+        
         prompt = f"""
-        You are {self.profile.name}, a Pinterest user with interests in: {', '.join(self.profile.interests)}
-        Your personality: {self.profile.personality}
+        You are {self.user_info.name}, a Pinterest user with interests in: {', '.join(interests)}
+        Your personality: {personality}
         
         Create a Pinterest pin with:
         - Title: {title if title else 'something related to your interests'}
@@ -240,9 +241,13 @@ class PinterestAgent:
     
     def generate_comment(self, pin: Dict) -> str:
         """Generate a comment on a pin based on agent's interests."""
+        other_info = self.user_info.profile.get("other_info", {})
+        interests = other_info.get("interests", [])
+        personality = other_info.get("user_profile", "")
+        
         prompt = f"""
-        You are {self.profile.name}, a Pinterest user with interests in: {', '.join(self.profile.interests)}
-        Your personality: {self.profile.personality}
+        You are {self.user_info.name}, a Pinterest user with interests in: {', '.join(interests)}
+        Your personality: {personality}
         
         You just saw this pin:
         Title: {pin['title']}

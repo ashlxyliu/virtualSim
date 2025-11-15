@@ -6,7 +6,8 @@ import json
 import re
 from typing import List, Dict, Optional
 from pathlib import Path
-from agent import PinterestAgent, AgentProfile
+from agent import PinterestAgent
+from user_info import UserInfo
 
 
 def extract_interests_from_bio(bio: str) -> List[str]:
@@ -145,14 +146,25 @@ def create_agent_from_csv_row(row: Dict, agent_id: int) -> PinterestAgent:
     # Create personality from bio
     personality = bio[:100] if bio else f"Pinterest user interested in {', '.join(all_interests[:3])}"
     
-    profile = AgentProfile(
+    # Create UserInfo
+    profile_dict = {
+        "nodes": [],
+        "edges": [],
+        "other_info": {
+            "user_profile": personality,
+            "interests": all_interests[:5]
+        }
+    }
+    
+    user_info = UserInfo(
         name=name or nickname or f"User {agent_id}",
-        interests=all_interests[:5],
-        personality=personality,
-        bio=bio[:200] if bio else f"Pinterest user with interests in {', '.join(all_interests)}"
+        description=bio[:200] if bio else f"Pinterest user with interests in {', '.join(all_interests)}",
+        profile=profile_dict,
+        recsys_type="pinterest"
     )
     
-    return PinterestAgent(agent_id=agent_id, profile=profile)
+    # Create agent with UserInfo
+    return PinterestAgent(agent_id=agent_id, user_info=user_info)
 
 
 def create_agents_from_csv(csv_path: str, num_agents: Optional[int] = None) -> List[PinterestAgent]:
@@ -178,7 +190,9 @@ def create_agents_from_csv(csv_path: str, num_agents: Optional[int] = None) -> L
     for i, user in enumerate(users):
         agent = create_agent_from_csv_row(user, agent_id=i)
         agents.append(agent)
-        print(f"  ✓ Created Agent {i}: {agent.profile.name} - {', '.join(agent.profile.interests)}")
+        other_info = agent.user_info.profile.get("other_info", {})
+        interests = other_info.get("interests", [])
+        print(f"  ✓ Created Agent {i}: {agent.user_info.name} - {', '.join(interests)}")
     
     return agents
 

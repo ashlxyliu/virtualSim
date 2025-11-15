@@ -6,8 +6,9 @@ from dataclasses import dataclass, field
 from datetime import datetime
 import uuid
 
-from agent import PinterestAgent, AgentProfile
+from agent import PinterestAgent
 from actions import Action, ActionType
+from agent_graph import AgentGraph
 
 
 @dataclass
@@ -23,9 +24,26 @@ class Pin:
 
 
 class PinterestEnvironment:
-    """Environment that manages the Pinterest simulation."""
+    """Environment that manages the Pinterest simulation (OASIS-inspired)."""
     
-    def __init__(self, agents: List[PinterestAgent]):
+    def __init__(self, agents: List[PinterestAgent], agent_graph: Optional[AgentGraph] = None):
+        """
+        Initialize environment.
+        
+        Args:
+            agents: List of agents
+            agent_graph: Optional AgentGraph (will create one if not provided)
+        """
+        # Create or use provided agent graph (OASIS pattern)
+        if agent_graph is None:
+            self.agent_graph = AgentGraph()
+            # Add all agents to graph
+            for agent in agents:
+                self.agent_graph.add_agent(agent)
+        else:
+            self.agent_graph = agent_graph
+        
+        # Keep agents dict for backward compatibility
         self.agents: Dict[int, PinterestAgent] = {agent.agent_id: agent for agent in agents}
         self.pins: Dict[str, Pin] = {}  # pin_id -> Pin
         self.action_history: List[Action] = []
@@ -129,12 +147,9 @@ class PinterestEnvironment:
         
         elif action.action_type == ActionType.FOLLOW:
             if action.target_agent_id and action.target_agent_id in self.agents:
-                follower = self.agents[action.agent_id]
-                followee = self.agents[action.target_agent_id]
-                
-                if action.target_agent_id not in follower.following:
-                    follower.following.append(action.target_agent_id)
-                    followee.followers.append(action.agent_id)
+                # Use agent graph to manage relationships (OASIS pattern)
+                if not self.agent_graph.has_edge(action.agent_id, action.target_agent_id):
+                    self.agent_graph.add_edge(action.agent_id, action.target_agent_id, "follows")
                     result = {
                         "success": True,
                         "message": f"Agent {action.agent_id} started following Agent {action.target_agent_id}"
@@ -235,7 +250,7 @@ class PinterestEnvironment:
             "agents": [
                 {
                     "agent_id": agent.agent_id,
-                    "name": agent.profile.name,
+                    "name": agent.user_info.name,
                     "following": len(agent.following),
                     "followers": len(agent.followers),
                     "pins_created": len(agent.created_pins),
