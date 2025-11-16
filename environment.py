@@ -9,6 +9,7 @@ import uuid
 from agent import PinterestAgent
 from actions import Action, ActionType
 from agent_graph import AgentGraph
+from pinterest_action import PinterestAction
 
 
 @dataclass
@@ -67,105 +68,28 @@ class PinterestEnvironment:
         return pins_list
     
     def execute_action(self, action: Action) -> Dict:
-        """Execute an action and return result."""
-        result = {"success": False, "message": ""}
+        """
+        Execute an action using PinterestAction (OASIS-inspired pattern).
         
-        if action.action_type == ActionType.CREATE_PIN:
-            agent = self.agents[action.agent_id]
-            pin_content = agent.create_pin(action.title or "", action.description or "")
-            
-            pin_id = str(uuid.uuid4())
-            pin = Pin(
-                pin_id=pin_id,
-                creator_id=action.agent_id,
-                title=pin_content["title"],
-                description=pin_content["description"]
-            )
-            self.pins[pin_id] = pin
-            agent.created_pins.append(pin_id)
-            
-            result = {
-                "success": True,
-                "message": f"Agent {action.agent_id} created pin '{pin.title}'",
-                "pin_id": pin_id
-            }
+        Args:
+            action: Action to execute
         
-        elif action.action_type == ActionType.LIKE_PIN:
-            if action.pin_id and action.pin_id in self.pins:
-                pin = self.pins[action.pin_id]
-                agent = self.agents[action.agent_id]
-                
-                # Prevent liking own pins
-                if pin.creator_id == action.agent_id:
-                    result = {"success": False, "message": "Cannot like your own pin"}
-                elif action.pin_id not in agent.liked_pins:
-                    pin.likes += 1
-                    agent.liked_pins.append(action.pin_id)
-                    result = {
-                        "success": True,
-                        "message": f"Agent {action.agent_id} liked pin '{pin.title}'"
-                    }
-                else:
-                    result = {"success": False, "message": "Already liked this pin"}
-            else:
-                result = {"success": False, "message": "Invalid pin_id"}
+        Returns:
+            Dict with success status and message
+        """
+        pinterest_action = PinterestAction(action.agent_id, self)
         
-        elif action.action_type == ActionType.COMMENT:
-            if action.pin_id and action.pin_id in self.pins:
-                pin = self.pins[action.pin_id]
-                agent = self.agents[action.agent_id]
-                
-                # Prevent commenting on own pins
-                if pin.creator_id == action.agent_id:
-                    result = {"success": False, "message": "Cannot comment on your own pin"}
-                else:
-                    comment_text = action.comment
-                    if not comment_text:
-                        # Generate comment if not provided
-                        comment_text = agent.generate_comment({
-                            "title": pin.title,
-                            "description": pin.description
-                        })
-                    
-                    comment = {
-                        "agent_id": action.agent_id,
-                        "comment": comment_text,
-                        "timestamp": datetime.now().isoformat()
-                    }
-                    pin.comments.append(comment)
-                    
-                    if action.pin_id not in agent.comments:
-                        agent.comments[action.pin_id] = []
-                    agent.comments[action.pin_id].append(comment_text)
-                    
-                    result = {
-                        "success": True,
-                        "message": f"Agent {action.agent_id} commented on pin '{pin.title}': '{comment_text}'"
-                    }
-            else:
-                result = {"success": False, "message": "Invalid pin_id"}
-        
-        elif action.action_type == ActionType.FOLLOW:
-            if action.target_agent_id and action.target_agent_id in self.agents:
-                # Use agent graph to manage relationships (OASIS pattern)
-                if not self.agent_graph.has_edge(action.agent_id, action.target_agent_id):
-                    self.agent_graph.add_edge(action.agent_id, action.target_agent_id, "follows")
-                    result = {
-                        "success": True,
-                        "message": f"Agent {action.agent_id} started following Agent {action.target_agent_id}"
-                    }
-                else:
-                    result = {"success": False, "message": "Already following this agent"}
-            else:
-                result = {"success": False, "message": "Invalid target_agent_id"}
-        
-        elif action.action_type == ActionType.DO_NOTHING:
-            result = {
-                "success": True,
-                "message": f"Agent {action.agent_id} is browsing..."
-            }
+        result = pinterest_action.execute(
+            action_type=action.action_type,
+            pin_id=action.pin_id,
+            target_agent_id=action.target_agent_id,
+            title=action.title,
+            description=action.description,
+            comment=action.comment
+        )
         
         self.action_history.append(action)
+        
         return result
     
     def step(self) -> List[Dict]:
