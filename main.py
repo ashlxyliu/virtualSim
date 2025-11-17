@@ -108,31 +108,27 @@ def print_summary(env: PinterestEnvironment):
 def main():
     """Run the Pinterest simulation."""
     import os
-    
+
     print("🏝️  Pinterest Virtual Simulation")
-    print("="*80)
-    
+    print("="*80 + "\n")
+
     # Check if CSV file exists
     csv_path = "./data/pinterest_users.csv"
     if os.path.exists(csv_path):
-        print(f"📂 Found CSV file: {csv_path}")
-        print("Creating agents from CSV data...")
-        from csv_loader import create_agents_from_csv
-        agents = create_agents_from_csv(csv_path, num_agents=4)
-        
-        if not agents:
-            print("⚠️  Could not load agents from CSV, using sample agents instead")
+        print(f"📂 Found CSV file: {csv_path}\n")
+        # Use unified agent generator (OASIS pattern)
+        from agent_generator import generate_pinterest_agents_sync
+        agent_graph, env = generate_pinterest_agents_sync(csv_path, num_agents=4)
+
+        if agent_graph is None or env is None:
+            print("⚠️  Could not load agents from CSV, using sample agents instead\n")
             agents = create_sample_agents()
+            env = PinterestEnvironment(agents)
     else:
         print("📝 No CSV file found, creating sample agents...")
-        print(f"   (To use CSV data, place your file at: {csv_path})")
+        print(f"   (To use CSV data, place your file at: {csv_path})\n")
         agents = create_sample_agents()
-    
-    print(f"\n✓ Created {len(agents)} agents")
-    
-    # Create environment
-    env = PinterestEnvironment(agents)
-    print("\n✓ Environment initialized")
+        env = PinterestEnvironment(agents)
     
     # Run simulation for a few steps
     num_steps = 5
