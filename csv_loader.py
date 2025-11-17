@@ -114,14 +114,15 @@ def load_pinterest_csv(file_path: str) -> List[Dict]:
         return []
 
 
-def create_agent_from_csv_row(row: Dict, agent_id: int) -> PinterestAgent:
+def create_agent_from_csv_row(row: Dict, agent_id: int, ollama_client=None) -> PinterestAgent:
     """
     Create a PinterestAgent from a CSV row.
-    
+
     Args:
         row: Dictionary from CSV row
         agent_id: ID for the agent
-    
+        ollama_client: Optional OllamaClient instance
+
     Returns:
         PinterestAgent instance
     """
@@ -138,10 +139,23 @@ def create_agent_from_csv_row(row: Dict, agent_id: int) -> PinterestAgent:
     all_interests = list(set(bio_interests + board_interests))
     
     if not all_interests:
-        if 'creative' in bio.lower() or 'craft' in saved_boards.lower():
-            all_interests = ['crafts', 'creative']
-        else:
-            all_interests = ['general', 'pinterest']
+        # Assign diverse default interests to avoid duplicates
+        import hashlib
+        # Use name hash to deterministically assign varied interests
+        hash_val = int(hashlib.md5(name.encode()).hexdigest(), 16) % 10
+        default_interest_sets = [
+            ['travel', 'adventure', 'photography'],
+            ['cooking', 'recipes', 'food'],
+            ['fashion', 'style', 'beauty'],
+            ['home_decor', 'interior_design', 'diy'],
+            ['art', 'creative', 'crafts'],
+            ['nature', 'gardening', 'plants'],
+            ['wellness', 'fitness', 'health'],
+            ['books', 'reading', 'literature'],
+            ['tech', 'gadgets', 'innovation'],
+            ['music', 'entertainment', 'hobbies']
+        ]
+        all_interests = default_interest_sets[hash_val % len(default_interest_sets)]
     
     # Create personality from bio
     personality = bio[:100] if bio else f"Pinterest user interested in {', '.join(all_interests[:3])}"
@@ -162,9 +176,9 @@ def create_agent_from_csv_row(row: Dict, agent_id: int) -> PinterestAgent:
         profile=profile_dict,
         recsys_type="pinterest"
     )
-    
+
     # Create agent with UserInfo
-    return PinterestAgent(agent_id=agent_id, user_info=user_info)
+    return PinterestAgent(agent_id=agent_id, user_info=user_info, ollama_client=ollama_client)
 
 
 def create_agents_from_csv(csv_path: str, num_agents: Optional[int] = None) -> List[PinterestAgent]:

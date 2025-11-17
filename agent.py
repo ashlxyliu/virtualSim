@@ -1,29 +1,79 @@
 """
 Pinterest Agent - Represents a Pinterest user with interests and personality.
+Uses Ollama for local LLM inference (no API costs, no rate limits).
 """
 from typing import List, Dict, Optional
-import google.generativeai as genai
-import os
-from dotenv import load_dotenv
+import requests
 import json
 
 from user_info import UserInfo
 
-load_dotenv()
+# Ollama configuration
+OLLAMA_BASE_URL = "http://localhost:11434"
+# OLLAMA_MODEL = "mistral"  # Can also use: llama2, neural-chat, etc.
+OLLAMA_MODEL = "orca-mini"
+
+class OllamaClient:
+    """Simple Ollama API client."""
+
+    def __init__(self, base_url: str = OLLAMA_BASE_URL, model: str = OLLAMA_MODEL):
+        self.base_url = base_url
+        self.model = model
+
+    def generate(self, prompt: str, temperature: float = 0.7, max_tokens: int = 500) -> str:
+        """
+        Generate text using Ollama.
+
+        Args:
+            prompt: Text prompt
+            temperature: Creativity (0.0-1.0)
+            max_tokens: Maximum response length
+
+        Returns:
+            Generated text
+        """
+        try:
+            response = requests.post(
+                f"{self.base_url}/api/generate",
+                json={
+                    "model": self.model,
+                    "prompt": prompt,
+                    "temperature": temperature,
+                    "num_predict": max_tokens,
+                    "stream": False,
+                },
+                timeout=300,  # Increased from 60 to 300 seconds (5 minutes)
+            )
+            response.raise_for_status()
+            return response.json().get("response", "").strip()
+        except requests.exceptions.ConnectionError:
+            raise ConnectionError(
+                f"Cannot connect to Ollama at {self.base_url}. "
+                "Make sure Ollama is running: ollama serve"
+            )
+        except requests.exceptions.Timeout:
+            raise Exception(
+                f"Ollama timeout after 5 minutes. Model is too slow for your hardware. "
+                "Try a faster model: ollama pull orca-mini"
+            )
+        except Exception as e:
+            raise Exception(f"Ollama error: {e}")
 
 
 class PinterestAgent:
     """
     An agent that simulates a Pinterest user.
+    Uses Ollama for local LLM inference.
     """
-    
-    def __init__(self, agent_id: int, user_info: UserInfo):
+
+    def __init__(self, agent_id: int, user_info: UserInfo, ollama_client: Optional[OllamaClient] = None):
         """
         Initialize PinterestAgent.
-        
+
         Args:
             agent_id: Unique agent identifier
             user_info: UserInfo object with agent's identity and personality
+            ollama_client: Optional OllamaClient (creates default if not provided)
         """
         self.agent_id = agent_id
         self.user_info = user_info
@@ -32,35 +82,10 @@ class PinterestAgent:
         self.liked_pins: List[str] = []  # IDs of pins this agent liked
         self.created_pins: List[str] = []  # IDs of pins this agent created
         self.comments: Dict[str, List[str]] = {}  # pin_id -> list of comments
-        
-        # Initialize Gemini AI
-        api_key = os.getenv("GEMINI_API_KEY")
-        if not api_key:
-            raise ValueError("GEMINI_API_KEY not found in environment variables. Please set it in your .env file or export it.")
-        genai.configure(api_key=api_key)
-        
-        # Find an available model
-        try:
-            models = list(genai.list_models())
-            available_models = [m.name.replace('models/', '') for m in models 
-                              if 'generateContent' in m.supported_generation_methods]
-            preferred_models = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash', 
-                              'gemini-1.5-pro', 'gemini-pro', 'gemini-flash-latest']
-            model_name = None
-            for pref in preferred_models:
-                if pref in available_models:
-                    model_name = pref
-                    break
-            if not model_name and available_models:
-                model_name = available_models[0]
-            if not model_name:
-                model_name = 'gemini-pro'
-        except Exception:
-            model_name = 'gemini-pro'
-        
-        self.model = genai.GenerativeModel(model_name)
-        self.model_name = model_name
-    
+
+        # Initialize Ollama client
+        self.ollama_client = ollama_client or OllamaClient()
+
     def observe_environment(self, env) -> str:
         """
         Observe the current environment state (OASIS pattern).
@@ -73,19 +98,76 @@ class PinterestAgent:
         """
         return env.to_text_prompt(self.agent_id)
 
-    def decide_action(self, environment_text: str, available_pins: List[Dict], other_agents: List['PinterestAgent']) -> Dict:
+    def decide_action(
+        self, environment_text: str, available_pins: List[Dict], other_agents: List["PinterestAgent"]
+    ) -> Dict:
         """
         Decide what action to take based on environment observation.
 
         Args:
             environment_text: Text description of the environment (from observe_environment)
-            available_pins: List of available pins with structure:
-                {'pin_id': str, 'creator_id': int, 'title': str, 'description': str, 'likes': int}
+            available_pins: List of available pins
             other_agents: List of other agents in the simulation
 
         Returns:
             Dict with action type and parameters
         """
+        # Filter out own pins
+        other_pins = [p for p in available_pins if p["creator_id"] != self.agent_id]
+
+        # Simple decision logic based on what's available
+        # Prioritize interaction with existing pins over creating new ones
+        if other_pins:
+            # 60% of the time, interact with available pins
+            import random
+            if random.random() < 0.6:
+                return self._decide_interaction(other_pins)
+
+        # Otherwise create a new pin
+        return self._decide_create_pin()
+
+    def _decide_interaction(self, other_pins: List[Dict]) -> Dict:
+        """Decide to like, comment, or follow based on available pins."""
+        import random
+
+        if not other_pins:
+            return {"action": "DO_NOTHING"}
+
+        # Pick a random pin to interact with
+        pin = random.choice(other_pins)
+
+        # Decide interaction type
+        action_choice = random.random()
+        if action_choice < 0.5:
+            # Like the pin
+            return {
+                "action": "LIKE_PIN",
+                "pin_id": pin["pin_id"]
+            }
+        else:
+            # Comment on the pin
+            return {
+                "action": "COMMENT",
+                "pin_id": pin["pin_id"],
+                "comment": f"Great pin about {pin['title']}!"
+            }
+
+    def _decide_create_pin(self) -> Dict:
+        """Decide to create a new pin."""
+        other_info = self.user_info.profile.get("other_info", {})
+        interests = other_info.get("interests", [])
+        primary_interest = interests[0] if interests else "lifestyle"
+
+        return {
+            "action": "CREATE_PIN",
+            "title": f"My {primary_interest.title()} Collection",
+            "description": f"Sharing my favorite {primary_interest} content and inspiration."
+        }
+
+    def _old_decide_action_llm(
+        self, environment_text: str, available_pins: List[Dict], other_agents: List["PinterestAgent"]
+    ) -> Dict:
+        """Old LLM-based decision (kept for reference)."""
         # Build context using UserInfo system message
         system_message = self.user_info.to_system_message()
 
@@ -93,215 +175,138 @@ class PinterestAgent:
         context = f"{system_message}\n\n{environment_text}"
 
         # Filter out own pins for instructions
-        other_pins = [p for p in available_pins if p['creator_id'] != self.agent_id]
-        own_pins = [p for p in available_pins if p['creator_id'] == self.agent_id]
+        other_pins = [p for p in available_pins if p["creator_id"] != self.agent_id]
+        own_pins = [p for p in available_pins if p["creator_id"] == self.agent_id]
 
-        context += "\n\n## AVAILABLE ACTIONS\n"
-        context += "You can take one of these actions:\n"
-        context += "1. **CREATE_PIN** - Create a new pin about something you're interested in\n"
-        context += "2. **LIKE_PIN** - Like a pin that interests you (MUST use exact pin_id from list, NOT your own)\n"
-        context += "3. **COMMENT** - Comment on a pin (MUST use exact pin_id from list, NOT your own)\n"
-        context += "4. **FOLLOW** - Follow another user (specify agent_id)\n"
-        context += "5. **DO_NOTHING** - Just browse without taking action\n"
+        context += "\n\n## YOUR OPTIONS THIS TURN\n"
+        context += "Choose ONE action:\n"
+        context += "1. CREATE_PIN\n"
+        context += "2. LIKE_PIN\n"
+        context += "3. COMMENT\n"
+        context += "4. FOLLOW\n"
+        context += "5. DO_NOTHING\n"
 
         if own_pins:
-            context += f"\n⚠️ You have {len(own_pins)} pin(s) you created. Try to interact with OTHER people's content instead.\n"
+            context += f"\nTIP: Interact with OTHER people's pins instead of your own!\n"
 
-        context += "\n## PIN IDs FOR INTERACTION\n"
+        context += "\n## PINS YOU CAN LIKE/COMMENT ON\n"
         if other_pins:
-            for pin in other_pins[:5]:
-                context += f"- {pin['pin_id']}\n"
+            for i, pin in enumerate(other_pins[:3], 1):
+                context += f"{i}. ({pin['pin_id'][:8]}...) {pin['title']}\n"
 
-        context += "\n## RESPONSE FORMAT\n"
-        context += 'Respond ONLY with valid JSON: {"action": "ACTION_TYPE", "pin_id": "..." (if needed), "agent_id": ... (if needed), "title": "..." (if creating), "description": "..." (if creating), "comment": "..." (if commenting)}'
-        
+        context += "\n## RESPONSE\n"
+        context += 'JSON only: {"action": "ACTION_NAME", "pin_id": "..." (if needed)}'
+
         try:
-            import time
-            max_retries = 3
-            retry_delay = 2
-            
-            for attempt in range(max_retries):
-                try:
-                    try:
-                        response = self.model.generate_content(
-                            f"You are a Pinterest user making decisions about what content to interact with. Always respond with valid JSON.\n\n{context}",
-                            generation_config=genai.types.GenerationConfig(
-                                temperature=0.7,
-                                response_mime_type="application/json"
-                            )
-                        )
-                    except Exception:
-                        # Fallback
-                        response = self.model.generate_content(
-                            f"You are a Pinterest user making decisions about what content to interact with. Always respond with valid JSON.\n\n{context}\n\nIMPORTANT: Respond ONLY with valid JSON, no other text.",
-                            generation_config=genai.types.GenerationConfig(temperature=0.7)
-                        )
-                    break  # Success, exit retry loop
-                except Exception as e:
-                    error_str = str(e)
-                    if "429" in error_str or "quota" in error_str.lower() or "rate" in error_str.lower():
-                        if attempt < max_retries - 1:
-                            import re
-                            delay_match = re.search(r'retry_delay.*?seconds.*?(\d+)', error_str)
-                            if delay_match:
-                                retry_delay = int(delay_match.group(1)) + 1
-                            else:
-                                retry_delay = min(60, retry_delay * 2)
-                            
-                            print(f"  ⏳ Rate limit hit, waiting {retry_delay}s before retry {attempt + 1}/{max_retries}...")
-                            time.sleep(retry_delay)
-                            continue
-                        else:
-                            raise
-                    else:
-                        raise
-            
-            # Extract JSON from response
-            response_text = response.text.strip()
-            # Try to parse directly
+            # Call Ollama to decide action
+            prompt = f"On Pinterest. Choose ONE action.\n\n{context}"
+            response_text = self.ollama_client.generate(prompt, temperature=0.7, max_tokens=150)
+
+            # Parse JSON response
             try:
                 decision = json.loads(response_text)
             except json.JSONDecodeError:
+                # Try to extract JSON from response
                 import re
-                json_match = re.search(r'\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}', response_text)
+
+                # Try to find complete JSON object
+                json_match = re.search(r"\{[\s\S]*\}", response_text)
                 if json_match:
-                    decision = json.loads(json_match.group())
+                    try:
+                        decision = json.loads(json_match.group())
+                    except json.JSONDecodeError:
+                        # If still fails, try to fix common issues
+                        decision = self._fix_and_parse_json(json_match.group())
                 else:
-                    raise ValueError(f"Could not parse JSON from response: {response_text[:100]}")
-            
+                    # Fallback to default action
+                    decision = {"action": "DO_NOTHING"}
+
             return decision
-            
+
         except Exception as e:
-            print(f"Error in agent decision: {e}")
+            # Silent error handling - just default to DO_NOTHING
             return {"action": "DO_NOTHING"}
-    
+
+    def _fix_and_parse_json(self, json_str: str) -> Dict:
+        """Try to fix and parse malformed JSON."""
+        try:
+            # Try basic fixes
+            json_str = json_str.replace("'", '"')  # Single quotes to double
+            json_str = json_str.replace('\n', ' ')  # Remove newlines
+            return json.loads(json_str)
+        except:
+            return {"action": "DO_NOTHING"}
+
     def create_pin(self, title: str, description: str) -> Dict:
         """Generate pin content based on agent's interests."""
         other_info = self.user_info.profile.get("other_info", {})
         interests = other_info.get("interests", [])
         personality = other_info.get("user_profile", "")
-        
-        prompt = f"""
-        You are {self.user_info.name}, a Pinterest user with interests in: {', '.join(interests)}
-        Your personality: {personality}
-        
-        Create a Pinterest pin with:
-        - Title: {title if title else 'something related to your interests'}
-        - Description: {description if description else 'an engaging description'}
-        
-        Make it authentic to your interests and personality. Respond in JSON:
-        {{"title": "...", "description": "..."}}
-        """
-        
+
+        # Pick the strongest interest to focus on
+        primary_interest = interests[0] if interests else "lifestyle"
+
+        prompt = f"""You are {self.user_info.name}, a Pinterest user with strong interests in: {primary_interest}, {", ".join(interests[1:])}
+Your personality: {personality}
+
+IMPORTANT: Your pins should reflect YOUR specific interests, NOT generic topics.
+Focus on {primary_interest} as the main theme.
+
+Create a unique Pinterest pin about something you're genuinely interested in:
+- Title: A specific, catchy pin title about {primary_interest}
+- Description: An engaging description (2-3 sentences) that shows YOUR authentic interest
+
+Make it personal and authentic. Respond ONLY with valid JSON:
+{{"title": "...", "description": "..."}}"""
+
         try:
-            import time
-            max_retries = 3
-            retry_delay = 2
-            
-            for attempt in range(max_retries):
-                try:
-                    try:
-                        response = self.model.generate_content(
-                            f"You create Pinterest pins. Always respond with valid JSON.\n\n{prompt}",
-                            generation_config=genai.types.GenerationConfig(
-                                temperature=0.8,
-                                response_mime_type="application/json"
-                            )
-                        )
-                    except Exception:
-                        # Fallback
-                        response = self.model.generate_content(
-                            f"You create Pinterest pins. Always respond with valid JSON.\n\n{prompt}\n\nIMPORTANT: Respond ONLY with valid JSON, no other text.",
-                            generation_config=genai.types.GenerationConfig(temperature=0.8)
-                        )
-                    break  # Success
-                except Exception as e:
-                    error_str = str(e)
-                    if "429" in error_str or "quota" in error_str.lower() or "rate" in error_str.lower():
-                        if attempt < max_retries - 1:
-                            import re
-                            delay_match = re.search(r'retry_delay.*?seconds.*?(\d+)', error_str)
-                            if delay_match:
-                                retry_delay = int(delay_match.group(1)) + 1
-                            else:
-                                retry_delay = min(60, retry_delay * 2)
-                            time.sleep(retry_delay)
-                            continue
-                        else:
-                            raise
-                    else:
-                        raise
-            
-            # Extract JSON from response
-            response_text = response.text.strip()
+            response_text = self.ollama_client.generate(prompt, temperature=0.8, max_tokens=200)
+
+            # Parse JSON response
             try:
                 pin_content = json.loads(response_text)
             except json.JSONDecodeError:
                 import re
-                json_match = re.search(r'\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}', response_text)
+
+                json_match = re.search(r"\{[\s\S]*\}", response_text)
                 if json_match:
-                    pin_content = json.loads(json_match.group())
+                    try:
+                        pin_content = json.loads(json_match.group())
+                    except json.JSONDecodeError:
+                        pin_content = self._fix_and_parse_json(json_match.group())
                 else:
-                    raise ValueError(f"Could not parse JSON from response: {response_text[:100]}")
-            return {
-                "title": pin_content.get("title", title),
-                "description": pin_content.get("description", description)
-            }
-        except Exception as e:
-            print(f"Error creating pin: {e}")
+                    # Fallback values
+                    pin_content = {"title": title or "Untitled Pin", "description": description or "No description"}
+
+            return {"title": pin_content.get("title", title or "Untitled Pin"), "description": pin_content.get("description", description or "No description")}
+
+        except Exception:
+            # Silently return fallback values
             return {"title": title or "Untitled Pin", "description": description or "No description"}
-    
+
     def generate_comment(self, pin: Dict) -> str:
         """Generate a comment on a pin based on agent's interests."""
         other_info = self.user_info.profile.get("other_info", {})
         interests = other_info.get("interests", [])
         personality = other_info.get("user_profile", "")
-        
-        prompt = f"""
-        You are {self.user_info.name}, a Pinterest user with interests in: {', '.join(interests)}
-        Your personality: {personality}
-        
-        You just saw this pin:
-        Title: {pin['title']}
-        Description: {pin['description']}
-        
-        Write a brief, authentic comment (1-2 sentences) that this user would make.
-        Just return the comment text, nothing else.
-        """
-        
-        try:
-            import time
-            max_retries = 3
-            retry_delay = 2
-            
-            for attempt in range(max_retries):
-                try:
-                    response = self.model.generate_content(
-                        f"You write Pinterest comments. Be brief and authentic.\n\n{prompt}",
-                        generation_config=genai.types.GenerationConfig(
-                            temperature=0.7
-                        )
-                    )
-                    break  # Success
-                except Exception as e:
-                    error_str = str(e)
-                    if "429" in error_str or "quota" in error_str.lower() or "rate" in error_str.lower():
-                        if attempt < max_retries - 1:
-                            import re
-                            delay_match = re.search(r'retry_delay.*?seconds.*?(\d+)', error_str)
-                            if delay_match:
-                                retry_delay = int(delay_match.group(1)) + 1
-                            else:
-                                retry_delay = min(60, retry_delay * 2)
-                            time.sleep(retry_delay)
-                            continue
-                        else:
-                            raise
-                    else:
-                        raise
-            
-            return response.text.strip()
-        except Exception as e:
-            print(f"Error generating comment: {e}")
-            return "Nice pin!"
 
+        prompt = f"""
+You are {self.user_info.name}, a Pinterest user with interests in: {", ".join(interests)}
+Your personality: {personality}
+
+You just saw this pin:
+Title: {pin["title"]}
+Description: {pin["description"]}
+
+Write a brief, authentic comment (1-2 sentences) that this user would make.
+Just return the comment text, nothing else. Be genuine and relevant to the pin.
+"""
+
+        try:
+            response_text = self.ollama_client.generate(prompt, temperature=0.7, max_tokens=100)
+            # Return first non-empty line as comment
+            lines = [line.strip() for line in response_text.strip().split('\n') if line.strip()]
+            return lines[0] if lines else "Nice pin!"
+        except Exception:
+            # Silently return default comment
+            return "Nice pin!"

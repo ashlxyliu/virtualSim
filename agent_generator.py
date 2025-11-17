@@ -1,9 +1,10 @@
 """
 Agent Generator - Unified agent creation function.
 Creates agents from CSV, sets up environment, and returns AgentGraph.
+Uses Ollama for local LLM inference.
 """
 from typing import List, Optional, Dict
-from agent import PinterestAgent
+from agent import PinterestAgent, OllamaClient
 from environment import PinterestEnvironment
 from agent_graph import AgentGraph
 from user_info import UserInfo
@@ -57,10 +58,21 @@ async def generate_pinterest_agents(
         if verbose:
             print("✓ Using existing AgentGraph")
 
+    # Create shared Ollama client for all agents
+    try:
+        ollama_client = OllamaClient()
+        if verbose:
+            print("✓ Connected to Ollama (localhost:11434)\n")
+    except Exception as e:
+        if verbose:
+            print(f"⚠️  Could not connect to Ollama: {e}")
+            print("   Make sure Ollama is running: ollama serve\n")
+        ollama_client = None
+
     # Create agents
     agents = []
     for i, user_data in enumerate(users):
-        agent = create_agent_from_csv_row(user_data, agent_id=i)
+        agent = create_agent_from_csv_row(user_data, agent_id=i, ollama_client=ollama_client)
 
         # Add to graph
         agent_graph.add_agent(agent)
@@ -133,10 +145,21 @@ def generate_pinterest_agents_sync(
         if verbose:
             print("✓ Using existing AgentGraph")
 
+    # Create shared Ollama client for all agents
+    try:
+        ollama_client = OllamaClient()
+        if verbose:
+            print("✓ Connected to Ollama (localhost:11434)\n")
+    except Exception as e:
+        if verbose:
+            print(f"⚠️  Could not connect to Ollama: {e}")
+            print("   Make sure Ollama is running: ollama serve\n")
+        ollama_client = None
+
     # Create agents
     agents = []
     for i, user_data in enumerate(users):
-        agent = create_agent_from_csv_row(user_data, agent_id=i)
+        agent = create_agent_from_csv_row(user_data, agent_id=i, ollama_client=ollama_client)
 
         # Add to graph
         agent_graph.add_agent(agent)
