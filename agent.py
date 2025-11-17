@@ -61,47 +61,59 @@ class PinterestAgent:
         self.model = genai.GenerativeModel(model_name)
         self.model_name = model_name
     
-    def decide_action(self, available_pins: List[Dict], other_agents: List['PinterestAgent']) -> Dict:
+    def observe_environment(self, env) -> str:
         """
-        Decide what action to take based on available content and agent's interests.
-        
+        Observe the current environment state (OASIS pattern).
+
         Args:
+            env: PinterestEnvironment instance
+
+        Returns:
+            Text description of the environment
+        """
+        return env.to_text_prompt(self.agent_id)
+
+    def decide_action(self, environment_text: str, available_pins: List[Dict], other_agents: List['PinterestAgent']) -> Dict:
+        """
+        Decide what action to take based on environment observation.
+
+        Args:
+            environment_text: Text description of the environment (from observe_environment)
             available_pins: List of available pins with structure:
                 {'pin_id': str, 'creator_id': int, 'title': str, 'description': str, 'likes': int}
             other_agents: List of other agents in the simulation
-        
+
         Returns:
             Dict with action type and parameters
         """
         # Build context using UserInfo system message
         system_message = self.user_info.to_system_message()
-        
-        # Build context about available pins
-        context = f"{system_message}\n\nYou are browsing Pinterest and can see the following pins:"
-        
-        # Filter out own pins
+
+        # Combine system message with environment observation
+        context = f"{system_message}\n\n{environment_text}"
+
+        # Filter out own pins for instructions
         other_pins = [p for p in available_pins if p['creator_id'] != self.agent_id]
         own_pins = [p for p in available_pins if p['creator_id'] == self.agent_id]
-        
-        # Show other people's pins first
-        for i, pin in enumerate(other_pins[:5]):
-            context += f"\n{i+1}. Pin ID: {pin['pin_id']} by Agent {pin['creator_id']}: '{pin['title']}' - {pin['description']} (Likes: {pin['likes']})"
-        
+
+        context += "\n\n## AVAILABLE ACTIONS\n"
+        context += "You can take one of these actions:\n"
+        context += "1. **CREATE_PIN** - Create a new pin about something you're interested in\n"
+        context += "2. **LIKE_PIN** - Like a pin that interests you (MUST use exact pin_id from list, NOT your own)\n"
+        context += "3. **COMMENT** - Comment on a pin (MUST use exact pin_id from list, NOT your own)\n"
+        context += "4. **FOLLOW** - Follow another user (specify agent_id)\n"
+        context += "5. **DO_NOTHING** - Just browse without taking action\n"
+
         if own_pins:
-            context += f"\n\n(You also have {len(own_pins)} pin(s) you created, but you should interact with other people's content)"
-        
-        context += "\n\nWhat would you like to do? You can:"
-        context += "\n1. CREATE_PIN - Create a new pin about something you're interested in"
-        context += "\n2. LIKE_PIN - Like a pin that interests you (MUST use the exact pin_id from the list above, and NOT your own pins)"
-        context += "\n3. COMMENT - Comment on a pin (MUST use the exact pin_id from the list above, and NOT your own pins)"
-        context += "\n4. FOLLOW - Follow another user (specify agent_id)"
-        context += "\n5. DO_NOTHING - Just browse without taking action"
-        
-        context += "\n\nIMPORTANT RULES:"
-        context += "\n- Do NOT like or comment on your own pins (pins you created)"
-        context += "\n- If you choose LIKE_PIN or COMMENT, you MUST use one of the exact pin_id values from OTHER people's pins listed above"
-        context += "\n- Try to interact with content that aligns with your interests OR explore new interests"
-        context += "\n\nRespond in JSON format: {\"action\": \"ACTION_TYPE\", \"pin_id\": \"...\" (if applicable, must be from list above), \"agent_id\": ... (if applicable), \"title\": \"...\" (if creating pin), \"description\": \"...\" (if creating pin), \"comment\": \"...\" (if commenting)}"
+            context += f"\n⚠️ You have {len(own_pins)} pin(s) you created. Try to interact with OTHER people's content instead.\n"
+
+        context += "\n## PIN IDs FOR INTERACTION\n"
+        if other_pins:
+            for pin in other_pins[:5]:
+                context += f"- {pin['pin_id']}\n"
+
+        context += "\n## RESPONSE FORMAT\n"
+        context += 'Respond ONLY with valid JSON: {"action": "ACTION_TYPE", "pin_id": "..." (if needed), "agent_id": ... (if needed), "title": "..." (if creating), "description": "..." (if creating), "comment": "..." (if commenting)}'
         
         try:
             import time

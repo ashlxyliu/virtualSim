@@ -3,7 +3,7 @@ Main script to run Pinterest simulation with multiple agents.
 """
 from agent import PinterestAgent
 from environment import PinterestEnvironment
-from actions import Action, ActionType
+from action_types import Action, ActionType
 from user_info import UserInfo
 
 

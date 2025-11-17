@@ -5,7 +5,7 @@ from typing import Dict, Optional
 from datetime import datetime
 import uuid
 
-from actions import ActionType
+from action_types import ActionType
 
 
 class PinterestAction:
