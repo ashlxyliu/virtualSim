@@ -1,10 +1,12 @@
 """
 Pinterest Agent - Represents a Pinterest user with interests and personality.
 Uses Ollama for local LLM inference (no API costs, no rate limits).
+Includes simple memory and interest evolution inspired by Generative Agents.
 """
 from typing import List, Dict, Optional
 import requests
 import json
+import time
 
 from user_info import UserInfo
 
@@ -85,6 +87,17 @@ class PinterestAgent:
 
         # Initialize Ollama client
         self.ollama_client = ollama_client or OllamaClient()
+
+        # === SIMPLE MEMORY (Generative Agents inspired) ===
+        # Track recent interactions for learning and evolution
+        self.memory: List[Dict] = []  # Stores recent interactions
+
+        # === INTEREST EVOLUTION ===
+        # Track dynamic interest weights (starts at 1.0 for all interests)
+        initial_interests = self.user_info.profile.get('other_info', {}).get('interests', [])
+        self.interest_weights: Dict[str, float] = {
+            interest: 1.0 for interest in initial_interests
+        }
 
     def observe_environment(self, env) -> str:
         """
@@ -310,3 +323,121 @@ Just return the comment text, nothing else. Be genuine and relevant to the pin.
         except Exception:
             # Silently return default comment
             return "Nice pin!"
+
+    # === MEMORY & INTEREST EVOLUTION METHODS ===
+
+    def record_interaction(self, action_type: str, post_id: str, post_categories: List[str],
+                          post_title: str = ""):
+        """
+        Record an interaction in the agent's memory (simple version of Generative Agents).
+
+        Args:
+            action_type: Type of action ('like', 'comment', 'create')
+            post_id: ID of the post interacted with
+            post_categories: Categories of the post
+            post_title: Title of the post
+        """
+        interaction = {
+            'timestamp': time.time(),
+            'action': action_type,
+            'post_id': post_id,
+            'categories': post_categories,
+            'title': post_title
+        }
+
+        self.memory.append(interaction)
+
+        # Keep memory manageable - only store last 50 interactions
+        if len(self.memory) > 50:
+            self.memory = self.memory[-50:]
+
+    def evolve_interests(self, recency_window_hours: int = 24):
+        """
+        Update interest weights based on recent engagement (Generative Agents inspired).
+
+        Interests that the agent engages with more frequently get higher weights.
+        This makes agents gradually shift their behavior based on what they like.
+
+        Args:
+            recency_window_hours: How many hours back to look in memory
+        """
+        if not self.memory:
+            return
+
+        # Get recent interactions
+        current_time = time.time()
+        cutoff_time = current_time - (recency_window_hours * 3600)
+        recent_interactions = [
+            m for m in self.memory
+            if m['timestamp'] >= cutoff_time
+        ]
+
+        if not recent_interactions:
+            return
+
+        # Count category engagement
+        category_counts = {}
+        for interaction in recent_interactions:
+            for category in interaction.get('categories', []):
+                category_lower = category.lower()
+                category_counts[category_lower] = category_counts.get(category_lower, 0) + 1
+
+        # Map categories to interests and update weights
+        for interest in self.interest_weights.keys():
+            interest_lower = interest.lower()
+
+            # Check if this interest matches engaged categories
+            engagement_count = 0
+            for category, count in category_counts.items():
+                # Simple matching - if interest keyword appears in category
+                if interest_lower in category or category in interest_lower:
+                    engagement_count += count
+
+            # Update weight based on engagement
+            # Weight increases with engagement, but caps at 2.0 to prevent extreme bias
+            if engagement_count > 0:
+                # Increase weight: more engagement = higher weight
+                boost = min(0.1 * engagement_count, 1.0)  # Cap boost at +1.0
+                self.interest_weights[interest] = min(
+                    self.interest_weights[interest] + boost,
+                    2.0  # Max weight of 2.0
+                )
+            else:
+                # Slight decay for unused interests (down to min of 0.5)
+                self.interest_weights[interest] = max(
+                    self.interest_weights[interest] - 0.05,
+                    0.5  # Min weight of 0.5
+                )
+
+    def get_weighted_interests(self) -> List[tuple]:
+        """
+        Get interests sorted by current weight (most interested first).
+
+        Returns:
+            List of (interest, weight) tuples sorted by weight descending
+        """
+        return sorted(
+            self.interest_weights.items(),
+            key=lambda x: x[1],
+            reverse=True
+        )
+
+    def get_memory_summary(self, num_recent: int = 10) -> str:
+        """
+        Get a summary of recent interactions for debugging/analysis.
+
+        Args:
+            num_recent: Number of recent interactions to include
+
+        Returns:
+            Human-readable summary of recent memory
+        """
+        if not self.memory:
+            return "No interactions yet"
+
+        recent = self.memory[-num_recent:]
+        summary = f"Recent {len(recent)} interactions:\n"
+        for mem in recent:
+            summary += f"  - {mem['action']}: {mem['title'][:30]}... ({', '.join(mem['categories'][:2])})\n"
+
+        return summary
