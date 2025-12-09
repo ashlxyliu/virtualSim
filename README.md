@@ -2,7 +2,7 @@
 
 A multi-agent simulation system that models realistic Pinterest user behavior using AI-powered agents. Built on the OASIS (Open Agent Social Interaction Simulations) architecture with LLM-driven conversational capabilities.
 
-## 🎯 Project Overview
+## Project Overview
 
 This project demonstrates that simple interest-based agent modeling, combined with local LLM inference, can effectively simulate real social media behavior. The system achieves **strong correlation (r = 0.764)** between simulated agent engagement and actual Pinterest user engagement, explaining 58.4% of variance in real user behavior.
 
@@ -13,7 +13,7 @@ This project demonstrates that simple interest-based agent modeling, combined wi
 - **Realistic Conversations**: LLM-powered agents maintain persona consistency across multi-turn discussions
 - **Statistical Validation**: Bootstrap resampling confirms correlation robustness
 
-## ✨ Features
+## Features
 
 ### 1. Engagement Simulation
 - **Interest-Based Matching**: Agents like posts based on category-interest overlap
@@ -31,7 +31,7 @@ This project demonstrates that simple interest-based agent modeling, combined wi
 - **Emergent Social Dynamics**: Complex behaviors emerge from simple agent interactions
 - **Scalable Design**: Modular architecture supports large-scale simulations
 
-## 🚀 Quick Start
+## Quick Start
 
 ### Prerequisites
 
@@ -86,7 +86,7 @@ This will:
 - Answer user follow-up questions
 - Display conversation history and persona consistency
 
-## 📊 Data
+## Data
 
 ### User Dataset
 - **Size**: 1,000 real Pinterest user profiles
@@ -102,7 +102,7 @@ This will:
 - **Filtering**: 10-100 likes (removed spam and viral outliers)
 - **Content**: Title, description, categories, hashtags, real like counts
 
-## 🏗️ Project Structure
+## Project Structure
 
 ```
 virtualsim/
@@ -142,7 +142,7 @@ virtualsim/
     └── simulation_report_balanced.txt   # Text report
 ```
 
-## 🔧 How It Works
+## How It Works
 
 ### Engagement Mechanism
 
@@ -170,7 +170,7 @@ Every agent interaction follows:
 2. **Decide**: Agent uses LLM (for conversations) or interest-matching (for likes) to decide action
 3. **Act**: Agent executes action, modifying the environment for subsequent agents
 
-## 📈 Results & Validation
+## Results & Validation
 
 ### Engagement Correlation
 
@@ -194,7 +194,7 @@ Posts with higher real Pinterest engagement receive proportionally more simulate
 - **Memory-Driven**: Follow-up answers reference earlier statements
 - **Natural Language**: 1-2 sentence comments matching Pinterest style
 
-## 🎨 Visualizations
+## Visualizations
 
 The system generates statistical plots in `figures/`:
 
@@ -204,7 +204,7 @@ The system generates statistical plots in `figures/`:
 - `bootstrap_ci.png` - Bootstrap distribution of correlation coefficients
 - `engagement_by_quality.png` - Engagement rate by post quality tier
 
-## 🔬 Key Experiments
+## Key Experiments
 
 ### Experiment 1: Dataset Balancing
 
@@ -230,7 +230,7 @@ The system generates statistical plots in `figures/`:
 
 **Result**: Natural Pinterest-style comments with consistent personas
 
-## 📝 Example Usage
+## Example Usage
 
 ### Analyze Correlation
 
@@ -270,14 +270,14 @@ for agent in pet_agents:
 discussion.print_conversation()
 ```
 
-## 🎯 Applications
+## Applications
 
 1. **Platform Testing**: Test new features, recommendation algorithms, or UI changes before deploying to real users
 2. **Content Strategy**: Predict which posts will perform well before publishing
 3. **Social Dynamics Research**: Study information spread, community formation, and engagement patterns
 4. **A/B Testing**: Simulate different content strategies in a safe environment
 
-## ⚠️ Limitations
+## Limitations
 
 - **Dataset Size**: 1,000 users, 100 posts (small compared to real Pinterest)
 - **Static Interests**: Agent preferences don't evolve over time (infrastructure exists but not implemented)
@@ -285,7 +285,7 @@ discussion.print_conversation()
 - **Single Platform**: Validated only on Pinterest; generalizability to other platforms unknown
 - **Computational Cost**: LLM conversations require multiple inference calls (latency at scale)
 
-## 🔮 Future Work
+## Future Work
 
 - **Interest Evolution**: Implement dynamic interest weights based on interaction history
 - **Social Networks**: Add following relationships and social influence mechanisms
@@ -294,7 +294,7 @@ discussion.print_conversation()
 - **Learned Parameters**: Use real interaction logs to learn relevance threshold instead of hand-tuning
 - **Multimodal Agents**: Process images and videos in addition to text
 
-## 📚 References
+## References
 
 ### Core Frameworks
 
@@ -312,36 +312,3 @@ discussion.print_conversation()
 ### Recommendation Systems
 
 - **Pinterest PinSage**: Ying, R., et al. (2018). "Graph Convolutional Neural Networks for Web-Scale Recommender Systems"
-
-## 📄 Citation
-
-If you use this project in your research, please cite:
-
-```bibtex
-@misc{liu2024pinterest,
-  title={Pinterest Multi-Agent Social Interaction Simulation},
-  author={Liu, Ashley},
-  year={2024},
-  howpublished={\url{https://github.com/yourusername/virtualsim}}
-}
-```
-
-## 📬 Contact
-
-Ashley Liu - awl77@cornell.edu
-
-## 🙏 Acknowledgments
-
-- CAMEL-AI for the OASIS architecture pattern
-- Stanford for Generative Agents research
-- Ollama team for local LLM infrastructure
-- Mistral AI for the open-source Mistral 7B model
-- Claude Code (Anthropic) for development assistance
-
-## 📜 License
-
-This project is for educational and research purposes. See individual components for their respective licenses.
-
----
-
-**Built with** 🧠 OASIS + 🦙 Ollama + 🌊 Mistral + 📌 Real Pinterest Data
