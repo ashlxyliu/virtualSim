@@ -14,7 +14,7 @@ def extract_interests_from_bio(bio: str) -> List[str]:
     """Extract interests from bio text."""
     if not bio:
         return []
-    
+
     interest_keywords = {
         'fashion': ['fashion', 'style', 'outfit', 'clothing', 'wardrobe'],
         'cooking': ['cooking', 'recipe', 'food', 'bake', 'kitchen', 'culinary'],
@@ -25,16 +25,17 @@ def extract_interests_from_bio(bio: str) -> List[str]:
         'nature': ['nature', 'garden', 'outdoor', 'plant', 'flower'],
         'aesthetic': ['aesthetic', 'vintage', 'elegant', 'cute', 'pastel', 'girly'],
         'fitness': ['fitness', 'workout', 'health', 'exercise', 'wellness'],
-        'decor': ['decor', 'interior', 'home', 'design', 'room']
+        'decor': ['decor', 'interior', 'home', 'design', 'room'],
+        'pets': ['pet', 'dog', 'cat', 'puppy', 'kitten', 'animal', 'fur baby', 'paw']
     }
-    
+
     bio_lower = bio.lower()
     found_interests = []
-    
+
     for interest, keywords in interest_keywords.items():
         if any(keyword in bio_lower for keyword in keywords):
             found_interests.append(interest)
-    
+
     return found_interests
 
 
@@ -42,38 +43,40 @@ def extract_interests_from_boards(saved_boards: str) -> List[str]:
     """Extract interests from board names."""
     if not saved_boards:
         return []
-    
+
     interests = []
-    
+
     # Try to parse JSON-like structure
     try:
         # Clean up the string
         boards_str = saved_boards.replace('""', '"')
         boards = json.loads(boards_str)
-        
+
         for board in boards:
             board_name = board.get('name', '').lower()
             # Extract keywords from board names
-            if 'fashion' in board_name or 'style' in board_name:
+            if 'fashion' in board_name or 'style' in board_name or 'outfit' in board_name:
                 interests.append('fashion')
             if 'cooking' in board_name or 'recipe' in board_name or 'food' in board_name:
                 interests.append('cooking')
-            if 'travel' in board_name or 'adventure' in board_name:
+            if 'travel' in board_name or 'adventure' in board_name or 'trip' in board_name:
                 interests.append('travel')
-            if 'photo' in board_name or 'picture' in board_name:
+            if 'photo' in board_name or 'picture' in board_name or 'camera' in board_name:
                 interests.append('photography')
-            if 'beauty' in board_name or 'makeup' in board_name:
+            if 'beauty' in board_name or 'makeup' in board_name or 'cosmetic' in board_name:
                 interests.append('beauty')
-            if 'craft' in board_name or 'diy' in board_name:
+            if 'craft' in board_name or 'diy' in board_name or 'handmade' in board_name:
                 interests.append('crafts')
-            if 'nature' in board_name or 'garden' in board_name:
+            if 'nature' in board_name or 'garden' in board_name or 'plant' in board_name:
                 interests.append('nature')
             if 'aesthetic' in board_name or 'vintage' in board_name or 'elegant' in board_name:
                 interests.append('aesthetic')
-            if 'fitness' in board_name or 'workout' in board_name:
+            if 'fitness' in board_name or 'workout' in board_name or 'exercise' in board_name:
                 interests.append('fitness')
-            if 'decor' in board_name or 'home' in board_name:
+            if 'decor' in board_name or 'home' in board_name or 'interior' in board_name:
                 interests.append('decor')
+            if any(word in board_name for word in ['pet', 'dog', 'cat', 'puppy', 'kitten', 'animal', 'grooming']):
+                interests.append('pets')
     except:
         saved_lower = saved_boards.lower()
         if 'fashion' in saved_lower:
@@ -82,7 +85,9 @@ def extract_interests_from_boards(saved_boards: str) -> List[str]:
             interests.append('cooking')
         if 'travel' in saved_lower:
             interests.append('travel')
-    
+        if any(word in saved_lower for word in ['pet', 'dog', 'cat', 'puppy', 'kitten', 'animal']):
+            interests.append('pets')
+
     return interests
 
 
